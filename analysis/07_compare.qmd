@@ -1,0 +1,86 @@
+---
+title: "Stage 7: Model comparison"
+author: anonymous
+format:
+  html:
+    toc: true
+    code-tools: true
+    code-line-numbers: true
+    number-sections: true
+    mainfont: Georgia, serif
+    page-layout: article
+editor: source
+execute:
+  warning: false
+  message: false
+---
+
+```{r}
+#| label: setup
+#| results: false
+source("setup.R")
+fits <- get_fits()
+```
+
+# PSIS-LOO
+
+```{r}
+#| label: loo
+#| results: false
+raw_k <- sapply(specs$model, function(m) sum(loo(fits[[m]])$diagnostics$pareto_k > 0.7))
+for (m in specs$model) {
+  fits[[m]] <- add_criterion(fits[[m]], criterion = "loo", moment_match = TRUE)
+  if (any(fits[[m]]$criteria$loo$diagnostics$pareto_k > 0.7)) {
+    fits[[m]] <- add_criterion(fits[[m]], criterion = "loo", moment_match = TRUE,
+                               reloo = TRUE, overwrite = TRUE)
+  }
+}
+loos <- setNames(lapply(specs$model, function(m) fits[[m]]$criteria$loo), specs$model)
+```
+
+```{r}
+#| label: tbl-pareto-k
+#| tbl-cap: "Number of observations with Pareto k > 0.7 before and after moment matching."
+tibble(
+  model = specs$model,
+  raw = raw_k,
+  moment_matched = sapply(loos, function(l) sum(l$diagnostics$pareto_k > 0.7))
+) |>
+  kable()
+```
+
+```{r}
+#| label: tbl-loo-compare
+#| tbl-cap: "PSIS-LOO comparison of all models."
+loo_compare(loos) |>
+  as.data.frame() |>
+  select(any_of(c("model", "elpd_diff", "se_diff", "elpd_loo", "se_elpd_loo", "p_loo"))) |>
+  kable(digits = 1)
+```
+
+```{r}
+#| label: tbl-loo-r2
+#| tbl-cap: "LOO-R2 (log scale)."
+bind_rows(lapply(specs$model, function(m) {
+  as.data.frame(loo_R2(fits[[m]])) |> mutate(model = m, .before = 1)
+})) |>
+  kable(digits = 2, row.names = FALSE)
+```
+
+# Leave-states-out cross-validation
+
+```{r}
+#| label: kfold-state
+#| results: false
+kf_models <- c("M1b", "M2b", "M3")
+kf <- setNames(lapply(kf_models, function(m) fit_kfold(m, fits[[m]])), kf_models)
+```
+
+```{r}
+#| label: tbl-kfold
+#| tbl-cap: "Grouped 10-fold cross-validation: each fold leaves out 4-5 whole states."
+loo_compare(kf) |>
+  as.data.frame() |>
+  select(any_of(c("model", "elpd_diff", "se_diff", "elpd_kfold", "se_elpd_kfold"))) |>
+  kable(digits = 1)
+```
